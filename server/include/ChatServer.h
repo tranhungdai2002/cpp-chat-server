@@ -7,6 +7,10 @@
 #include <unordered_map>
 #include <vector>
 
+namespace protocol {
+class LineFrameDecoder;
+}
+
 class ChatRoom {
 public:
     bool addClient(int client_fd, const std::string& username);
@@ -35,11 +39,20 @@ public:
     void stop();
 
 private:
+    enum class FrameReadStatus {
+        Ready,
+        Closed,
+        TooLarge
+    };
+
     void acceptLoop();
     void handleClient(int client_fd);
     void broadcastMessage(const std::string& message, int sender_fd = -1);
     void removeClient(int client_fd);
-    std::string readUsername(int client_fd);
+    FrameReadStatus readFrame(
+        int client_fd,
+        protocol::LineFrameDecoder& decoder,
+        std::string& frame);
     bool handleCommand(int client_fd, const std::string& message, std::string& response);
 
     int server_fd_;

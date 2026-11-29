@@ -24,10 +24,10 @@ Server phải tích lũy bytes theo từng connection, tách tất cả frame ho
 và giữ phần chưa hoàn chỉnh cho lần `recv()` tiếp theo. Message không có
 newline cuối chưa được xem là frame hoàn chỉnh.
 
-Giới hạn đề xuất:
+Giới hạn đang áp dụng:
 
-- Username: 1-32 bytes sau khi trim.
-- Chat message: 1-1024 bytes.
+- Username: 1-32 bytes sau khi trim, không chứa control character.
+- Một frame chat: tối đa 4096 bytes trước newline.
 - Một frame vượt giới hạn phải bị từ chối mà không làm crash hoặc ngắt các
   client khác.
 
@@ -356,17 +356,13 @@ P-001, P-002, P-003, P-005, P-006, P-007,
 P-009, P-010, P-013, P-016, P-018, P-022, P-027
 ```
 
-## Các rủi ro đã thấy từ implementation hiện tại
+## Trạng thái implementation
 
-Implementation hiện đọc một lần `recv()` thành một message và chỉ bỏ một
-newline cuối buffer. Vì vậy có khả năng:
+Các case framing cốt lõi P-002, P-003, P-005 và P-008 được xử lý bằng
+`protocol::LineFrameDecoder`: mỗi connection giữ bytes chưa hoàn chỉnh, còn
+nhiều frame trong một lần `recv()` được xếp hàng riêng. `sendAll()` xử lý
+partial `send()`.
 
-- P-002 fail: frame bị chia nhỏ bị xử lý thiếu.
-- P-003 fail: nhiều frame bị gộp thành một message.
-- P-005 có thể xử lý dữ liệu dở dang như message hợp lệ.
-- P-008 fail khi dữ liệu lớn hơn buffer.
-- P-011 có thể còn `\r` trong username/message.
-- `send()` hiện chưa có vòng lặp xử lý partial send.
-
-Đây là expected failures cần chuyển thành implementation tasks, không nên sửa
-test để phù hợp với behavior lỗi.
+Test tự động hiện có ở `tests/protocol_tests.cpp` và chạy bằng `make test`.
+Những case socket thực, concurrent broadcast, shutdown và sanitizers vẫn là
+phạm vi Sprint 2-3.

@@ -132,9 +132,11 @@ while (true) {
         break;
     }
 
-    if (response == "USERNAME_TAKEN") {
+    if (response == "USERNAME_TAKEN" || response == "USERNAME_INVALID") {
         std::cout
-            << "Name already in use. Please enter another name."
+            << (response == "USERNAME_TAKEN"
+                    ? "Name already in use. Please enter another name."
+                    : "Name must contain 1-32 printable characters. Please try again.")
             << std::endl;
         std::string retry_prompt;
         if(!receiveLine(client_fd, retry_prompt)) {

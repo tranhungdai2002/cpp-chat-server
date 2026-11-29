@@ -74,15 +74,18 @@ The goal is to build a scalable multi-client chat server that can later be exten
 - Join Notification
 - Leave Notification
 - Message Broadcasting
+- Commands: `/help`, `/who`, `/msg <username> <message>`
+- Newline-delimited TCP framing with partial `recv()` handling
+- Partial-send handling through `sendAll()`
+- Username validation and case-insensitive duplicate detection
 
 ## Thread Safety
 
 Protected shared resources:
 
 ```cpp
-std::vector<int> clients;
-std::unordered_map<int, std::string> client_names;
-std::mutex clients_mutex;
+std::unordered_map<int, std::string> clients;
+std::mutex mutex;
 ```
 
 ---
@@ -141,6 +144,43 @@ Client D
 ```
 
 Sender does not receive its own message.
+
+---
+
+# Protocol
+
+The protocol is a newline-delimited byte stream. TCP does not preserve message
+boundaries, therefore the server accumulates incoming bytes per connection and
+emits a frame only after receiving `\n`.
+
+```text
+<payload>\n
+```
+
+- Username is trimmed and must contain 1-32 printable, non-control bytes.
+- Usernames are unique case-insensitively.
+- A frame may be at most 4096 bytes before its trailing newline.
+- The terminal client escapes multiline drafts as `\\n` and literal backslashes
+  as `\\\\`.
+
+Registration responses are `USERNAME_OK`, `USERNAME_TAKEN`, and
+`USERNAME_INVALID`.
+
+---
+
+# Build and Test
+
+Run these commands on Linux (or WSL with a Linux C++ toolchain):
+
+```bash
+make all
+make test
+./bin/chat_server
+./bin/chat_client
+```
+
+`make test` runs protocol tests for fragmented frames, multiple frames in one
+read, frame limits, username validation, and multiline escaping.
 
 ---
 
