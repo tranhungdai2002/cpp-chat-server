@@ -1,3 +1,5 @@
+// Terminal TCP client: kết nối tới server, đăng ký tên, nhận dữ liệu ở thread
+// riêng và cho phép soạn/gửi message một dòng hoặc nhiều dòng.
 #include <arpa/inet.h>
 #include <cstring>
 #include <iostream>
@@ -12,6 +14,7 @@
 -Hàm trả về true nếu gửi thành công toàn bộ/ trả về false nếu socket bị lỗi hoặc đóng.
 */
 namespace {
+    // Lặp send() để xử lý trường hợp kernel chỉ nhận một phần dữ liệu.
     bool sendAll(int socket_fd, const std::string& data) {
         std::size_t total_sent = 0;     // số byte đã gửi thành công 
 
@@ -34,6 +37,7 @@ namespace {
         return true;     // toan bo chuoi dc gui thanh cong
     }
 
+// Escape backslash để server phân biệt dấu '' thật với ký hiệu điều khiển '\n'.
 std::string encodeDraftLine(const std::string& line) {
     std::string encoded;
     for(char character : line) {
@@ -46,6 +50,7 @@ std::string encodeDraftLine(const std::string& line) {
     return encoded;
 }
 
+// Đọc lần lượt tới newline; dùng trong handshake nơi server trả từng dòng trạng thái.
 bool receiveLine(int socket_fd, std::string& line) {
     line.clear();
 
@@ -67,7 +72,10 @@ bool receiveLine(int socket_fd, std::string& line) {
     }
 }
 }
+// Điều phối toàn bộ phiên client: kết nối, đăng ký username, nhận tin song
+// song với việc soạn draft, gửi frame và dọn socket/thread khi kết thúc.
 int main() { 
+    // Kết nối TCP tới server local; địa chỉ/cổng đang được cấu hình cố định.
     // địa chỉ server đang chạy
     const char* server_ip = "127.0.0.1";     // client kết nối với local host (127.0.0.1)
     const int server_port = 8080;
@@ -78,7 +86,7 @@ int main() {
         perror("socket");
         return 1;
     }
-// khởi tạo địa chỉ server
+// Chuẩn bị sockaddr_in: IPv4, chuyển port sang network byte order và parse IP.
     sockaddr_in server_addr{};
     server_addr.sin_family = AF_INET;
     server_addr.sin_port = htons(server_port);
@@ -87,7 +95,7 @@ int main() {
         close(client_fd);
         return 1;
     }
-// kết nối client với server ( nếu kết nối không thành công in lỗi và đóng socket)
+// Hoàn tất TCP handshake; nếu lỗi thì đóng descriptor trước khi thoát.
     if (connect(client_fd, reinterpret_cast<sockaddr*>(&server_addr), sizeof(server_addr)) == -1) {
         perror("connect");
         close(client_fd);
@@ -95,7 +103,8 @@ int main() {
     }
 
     std::cout << "Connected to chat server." << std::endl;
-// Client nhận lời nhắn "Enter your name: " từ server
+// Handshake đăng ký: đọc prompt, gửi username rồi xử lý mã phản hồi.
+// Server chỉ cho client vào vòng chat sau khi trả về USERNAME_OK.
 std::string prompt;
 
 if (!receiveLine(client_fd, prompt)) {
@@ -109,6 +118,7 @@ std::cout << prompt << std::endl;
 std::string username;
 
 while (true) {
+    // Tên được gửi dưới dạng một protocol frame newline-delimited.
     if (!std::getline(std::cin, username)) {
         close(client_fd);
         return 1;
@@ -163,6 +173,7 @@ while (true) {
 - Đây là mô hình chuẩn cho client chat
 */
     std::thread receiver([client_fd]() {
+        // Thread này chờ dữ liệu đến độc lập với luồng chính đang chờ input.
         char buffer[1024] = {0};
         while (true) {
             const ssize_t bytes = recv(client_fd, buffer, sizeof(buffer) - 1, 0);
@@ -185,16 +196,18 @@ while (true) {
 //             break;
 //         }
 //     }
-// xử lí phần gửi tin nhắn 
+// Draft local: Enter thêm một dòng, '.' gửi toàn bộ draft, '/cancel' xóa draft.
 std::string line;
 std::string draft;
 while (std::getline(std::cin, line)) {
     if(line == "/cancel") {
+        // Hủy nội dung chưa gửi mà không tạo frame mạng.
         draft.clear();
         std::cout << "Draft cancelled." << std::endl;
         continue;
     }
     if(line == ".") {
+        // Dấu chấm là delimiter phía giao diện; protocol vẫn kết thúc frame bằng newline.
         if(draft.empty()) {
             std::cout << "Nothing to send." << std::endl;
             continue;
@@ -210,11 +223,13 @@ while (std::getline(std::cin, line)) {
         continue;
     }
     if(!draft.empty()) {
+        // Biểu diễn newline bên trong message thành hai ký tự '\\' và 'n'.
         draft += "\\n";
     }
     draft += encodeDraftLine(line);
 }
 
+    // Đóng socket và đợi receiver kết thúc trước khi main thoát.
     close(client_fd);    // đóng socket 
     receiver.join();     // đợi thread receiver kết thúc rồi mới exit
     return 0;

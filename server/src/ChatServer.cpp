@@ -1,3 +1,5 @@
+// Triển khai ChatRoom và ChatServer: quản lý socket TCP, phiên client,
+// đăng ký username, command và phân phối message.
 #include "ChatServer.h"
 #include "Protocol.h"
 
@@ -10,6 +12,7 @@
 #include <unistd.h>
 
 namespace {
+// send() có thể gửi thiếu bytes; hàm lặp cho tới khi gửi hết hoặc socket lỗi.
 bool sendAll(int socket_fd, const std::string& data) {
         std::size_t total_sent = 0;     // số byte đã gửi thành công 
 
@@ -38,6 +41,8 @@ bool sendAll(int socket_fd, const std::string& data) {
 }  // namespace
 
 bool ChatRoom::addClient(int client_fd, const std::string& username) {
+    // Kiểm tra trùng và chèn dưới cùng một lock để hai đăng ký đồng thời
+    // không thể cùng chiếm một username.
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& [existing_fd, existing_username] : clients_) {
         (void)existing_fd;
@@ -51,11 +56,13 @@ bool ChatRoom::addClient(int client_fd, const std::string& username) {
 }
 
 void ChatRoom::removeClient(int client_fd) {
+    // Xóa mapping socket -> username một cách an toàn khi nhiều worker hoạt động.
     std::lock_guard<std::mutex> lock(mutex_);
     clients_.erase(client_fd);
 }
 
 void ChatRoom::broadcast(const std::string& message, int sender_fd) const {
+    // Gửi cùng nội dung cho các thành viên trong phòng, bỏ qua người gửi nếu được chỉ định.
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& [fd, username] : clients_) {
         (void)username;
@@ -74,6 +81,7 @@ void ChatRoom::broadcast(const std::string& message, int sender_fd) const {
 }
 
 std::vector<std::string> ChatRoom::getUsernames() const {
+    // Tạo bản sao danh sách tên trong vùng khóa rồi trả về để caller không giữ lock.
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<std::string> usernames;
     usernames.reserve(clients_.size());
@@ -85,6 +93,7 @@ std::vector<std::string> ChatRoom::getUsernames() const {
 }
 
 int ChatRoom::findClientByUsername(const std::string& username) const {
+    // Duyệt danh sách theo username đã chuẩn hóa và trả socket descriptor tương ứng.
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& [fd, name] : clients_) {
         if (protocol::normalizeUsername(name) == protocol::normalizeUsername(username)) {
@@ -95,6 +104,7 @@ int ChatRoom::findClientByUsername(const std::string& username) const {
 }
 
 std::string ChatRoom::getUsername(int client_fd) const {
+    // Tra username theo socket; chuỗi rỗng báo rằng mapping không còn tồn tại.
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = clients_.find(client_fd);
     if (it == clients_.end()) {
@@ -104,18 +114,23 @@ std::string ChatRoom::getUsername(int client_fd) const {
 }
 
 bool ChatRoom::contains(int client_fd) const {
+    // Kiểm tra membership theo socket descriptor.
     std::lock_guard<std::mutex> lock(mutex_);
     return clients_.find(client_fd) != clients_.end();
 }
 
 ChatServer::ChatServer(uint16_t port, int backlog)
+    // Chưa tạo socket cho tới khi start() được gọi; trạng thái ban đầu là dừng.
     : server_fd_(-1), port_(port), backlog_(backlog), running_(false) {}
 
 ChatServer::~ChatServer() {
+    // RAII: object bị hủy thì yêu cầu server dừng.
     stop();
 }
 
 void ChatServer::start() {
+    // Mở socket IPv4/TCP, cho phép tái sử dụng địa chỉ, bind mọi interface,
+    // bắt đầu listen rồi chạy accept loop trên thread riêng.
     if (running_) {
         return;
     }
@@ -159,6 +174,7 @@ void ChatServer::start() {
 }
 
 void ChatServer::stop() {
+    // Hạ cờ chạy, đóng socket nghe để đánh thức accept(), sau đó join accept thread.
     if (!running_) {
         return;
     }
@@ -177,6 +193,7 @@ void ChatServer::stop() {
 }
 
 void ChatServer::acceptLoop() {
+    // Mỗi accept thành công tạo một socket phiên và một worker detached.
     while (running_) {
         int client_fd = accept(server_fd_, nullptr, nullptr);
         if (!running_) {
@@ -195,6 +212,7 @@ void ChatServer::acceptLoop() {
 }
 
 void ChatServer::broadcastMessage(const std::string& message, int sender_fd) {
+    // Lớp server ủy quyền gửi tới ChatRoom; lớp này sở hữu danh sách thành viên.
     chat_room_.broadcast(message, sender_fd);
 }
 
@@ -202,6 +220,8 @@ ChatServer::FrameReadStatus ChatServer::readFrame(
     int client_fd,
     protocol::LineFrameDecoder& decoder,
     std::string& frame) {
+    // recv() chỉ nhận một đoạn bất kỳ của TCP stream; tiếp tục đọc tới khi decoder
+    // có frame hoàn chỉnh, peer đóng hoặc dữ liệu vượt giới hạn.
     while (!decoder.hasFrame()) {
         char buffer[4096];
         const ssize_t bytes_read = recv(client_fd, buffer, sizeof(buffer), 0);
@@ -221,16 +241,20 @@ ChatServer::FrameReadStatus ChatServer::readFrame(
 }
 
 bool ChatServer::handleCommand(int client_fd, const std::string& message, std::string& response) {
+    // Các chuỗi bắt đầu bằng '/' là command; response được trả về caller để gửi
+    // riêng cho client hiện tại. Command đã nhận diện trả true.
     if (message.empty() || message.front() != '/') {
         return false;
     }
 
     if (message == "/help") {
+        // Trả danh sách command hiện có.
         response = "Available commands: /help, /who, /msg <username> <message>";
         return true;
     }
 
     if (message == "/who") {
+        // Lấy snapshot username online và ghép thành một dòng phản hồi.
         const auto users = chat_room_.getUsernames();
         if (users.empty()) {
             response = "No users online.";
@@ -250,6 +274,8 @@ bool ChatServer::handleCommand(int client_fd, const std::string& message, std::s
     }
 
     if (message.rfind("/msg ", 0) == 0) {
+        // Tách username đích khỏi phần message, tra socket rồi gửi riêng cho
+        // người nhận và xác nhận ở phía người gửi.
         std::string payload = message.substr(5);
         const size_t space_pos = payload.find(' ');
         if (space_pos == std::string::npos) {
@@ -288,9 +314,12 @@ bool ChatServer::handleCommand(int client_fd, const std::string& message, std::s
 }
 
 void ChatServer::handleClient(int client_fd) {
+    // Vòng đời của một kết nối: hỏi/kiểm tra username, xử lý frame và command,
+    // rồi gỡ thành viên, phát thông báo rời phòng và đóng socket.
     std::string username;
     protocol::LineFrameDecoder decoder;
     while (true) {
+        // Có thể yêu cầu nhập username lại nếu tên không hợp lệ hoặc đã được dùng.
         if (!sendAll(client_fd, "Enter your name:\n")) {
             close(client_fd);
             return;
@@ -335,6 +364,8 @@ void ChatServer::handleClient(int client_fd) {
 
     broadcastMessage(username + " joined the room\n");
 
+    // Mỗi vòng đọc đúng một frame; nội dung bắt đầu bằng '/' đi vào command
+    // handler, nội dung thường được gắn username rồi broadcast.
     while (running_) {
         std::string encoded_message;
         const auto frame_status = readFrame(client_fd, decoder, encoded_message);
@@ -370,6 +401,7 @@ void ChatServer::handleClient(int client_fd) {
 }
 
 void ChatServer::removeClient(int client_fd) {
+    // Đồng bộ phần cleanup ở cấp ChatServer rồi yêu cầu ChatRoom xóa mapping.
     std::lock_guard<std::mutex> lock(clients_mutex_);
     chat_room_.removeClient(client_fd);
 }

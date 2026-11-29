@@ -1,3 +1,5 @@
+// Unit tests mức protocol: kiểm tra framing TCP, giới hạn dữ liệu, username
+// và quy tắc escape mà không cần mở socket thật.
 #include "Protocol.h"
 
 #include <cstdlib>
@@ -6,6 +8,7 @@
 
 namespace {
 
+// Dừng test ngay khi điều kiện sai để kết quả chỉ ra assertion đầu tiên thất bại.
 void expect(bool condition, const char* message) {
     if (!condition) {
         std::cerr << "FAILED: " << message << '\n';
@@ -13,6 +16,7 @@ void expect(bool condition, const char* message) {
     }
 }
 
+// Mô phỏng một frame bị chia thành hai lần recv; decoder phải giữ phần đầu.
 void testFragmentedFrame() {
     protocol::LineFrameDecoder decoder;
     expect(decoder.append("hello ", 6), "first fragment is accepted");
@@ -22,6 +26,7 @@ void testFragmentedFrame() {
     expect(decoder.takeFrame() == "hello world", "fragmented frame is reconstructed");
 }
 
+// Mô phỏng một lần recv chứa nhiều frame; từng frame phải giữ đúng thứ tự.
 void testMultipleFrames() {
     protocol::LineFrameDecoder decoder;
     expect(decoder.append("first\nsecond\n", 13), "multiple frames are accepted");
@@ -30,12 +35,14 @@ void testMultipleFrames() {
     expect(!decoder.hasFrame(), "all queued frames are consumed");
 }
 
+// Xác nhận frame chưa kết thúc nhưng đã dài quá giới hạn bị từ chối.
 void testFrameLimit() {
     protocol::LineFrameDecoder decoder;
     const std::string too_large(protocol::kMaxFrameSize + 1, 'a');
     expect(!decoder.append(too_large.data(), too_large.size()), "oversized incomplete frame is rejected");
 }
 
+// Kiểm tra tên rỗng, quá dài, ký tự điều khiển và chuẩn hóa hoa/thường.
 void testUsernameValidation() {
     expect(protocol::isValidUsername("Alice"), "normal username is valid");
     expect(!protocol::isValidUsername(""), "empty username is rejected");
@@ -45,6 +52,7 @@ void testUsernameValidation() {
     expect(protocol::normalizeUsername("ALIce") == "alice", "username normalization is case-insensitive");
 }
 
+// Kiểm tra giải mã newline và backslash trong payload nhiều dòng.
 void testMultilineEscaping() {
     expect(protocol::decodeMessage("one\\ntwo\\\\three") == "one\ntwo\\three",
            "escaped newline and backslash are decoded");
@@ -53,6 +61,7 @@ void testMultilineEscaping() {
 }  // namespace
 
 int main() {
+    // Chạy toàn bộ kiểm tra; bất kỳ lỗi nào sẽ kết thúc chương trình với mã khác 0.
     testFragmentedFrame();
     testMultipleFrames();
     testFrameLimit();

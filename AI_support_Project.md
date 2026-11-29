@@ -20,6 +20,17 @@ và kết quả kiểm tra.
 
 ## Nhật ký trao đổi
 
+### 2026-11-29 - Ghi chú source theo file và hàm
+
+- Bổ sung comment tiếng Việt ở đầu file, hàm và các khối logic chính trong
+  server, client, protocol, test, Makefile và ví dụ học tập.
+- Tạo `docs/source-code-guide.md` mô tả vai trò từng folder/file và luồng dữ
+  liệu đăng ký, chat, command, broadcast.
+- Sửa `docs/thread_demo.cpp`: bỏ `return` sớm và dùng `std::lock_guard` để
+  worker chạy đủ 100000 lần, mutex luôn được mở khi rời scope.
+- Không thay đổi logic runtime của server/client; ví dụ học tập
+  `docs/thread_demo.cpp` được sửa để chạy đúng. Chưa chạy build hoặc test trong lượt này.
+
 ### 2026-09-13 - Tổng hợp project
 
 - Project là TCP multi-client chat server viết bằng C++17 trên Linux.

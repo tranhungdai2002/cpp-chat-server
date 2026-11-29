@@ -1,3 +1,5 @@
+// Bản server procedural dùng làm ví dụ học socket/thread cơ bản.
+// Đây không phải implementation hiện tại được Makefile build.
 #include<iostream>
 #include<string>
 #include<cstring>
@@ -18,6 +20,7 @@ std::unordered_map<int,std::string> client_names;
 //-----------------------------------------------------------------
 // Broadcast helper
 void broadcast_message(const std::string& message,int sender_fd = -1){
+    // Ví dụ broadcast đơn giản: khóa danh sách và gửi cho mọi socket trừ sender.
     std::lock_guard<std::mutex> lock(clients_mutex);
     for(int fd : clients){
         // do not return sender
@@ -33,6 +36,8 @@ void broadcast_message(const std::string& message,int sender_fd = -1){
 //----------------------------------------------------------------------
 //function run in thread for each client
 void handle_client(int client_fd){
+    // Ví dụ xử lý phiên: nhận username, thêm vào danh sách, đọc và phát chat,
+    // cleanup sau khi peer đóng kết nối.
     // ask username
     const char* ask_name = "Enter your name: ";
     ssize_t s = send(client_fd,ask_name,strlen(ask_name),0);
@@ -145,6 +150,7 @@ void handle_client(int client_fd){
 
 
 int main(){
+	// Server procedural minh họa chuỗi socket(): bind(): listen(): accept().
 	std::cout << "Chat Server Starting..." << std::endl;
 // create socket
 int server_fd = socket(AF_INET, SOCK_STREAM, 0);
