@@ -1,3 +1,5 @@
+// Triển khai các quy tắc protocol dùng chung: chuẩn hóa/kiểm tra username,
+// escape nội dung chat và tách frame từ TCP byte stream.
 #include "Protocol.h"
 
 #include <cctype>
@@ -5,6 +7,7 @@
 
 namespace protocol {
 
+// Trả về username đã bỏ whitespace ở hai đầu; khoảng trắng bên trong không đổi.
 std::string trimWhitespace(std::string_view value) {
     constexpr std::string_view whitespace = " \t\r\n";
     const std::size_t first = value.find_first_not_of(whitespace);
@@ -16,6 +19,7 @@ std::string trimWhitespace(std::string_view value) {
     return std::string(value.substr(first, last - first + 1));
 }
 
+// Tạo bản lowercase phục vụ so sánh tên không phân biệt hoa/thường.
 std::string normalizeUsername(std::string_view username) {
     std::string normalized(username);
     for (char& character : normalized) {
@@ -25,6 +29,7 @@ std::string normalizeUsername(std::string_view username) {
     return normalized;
 }
 
+// Áp dụng policy username: không rỗng, tối đa 32 byte và không có control byte.
 bool isValidUsername(std::string_view username) {
     if (username.empty() || username.size() > kMaxUsernameLength) {
         return false;
@@ -38,6 +43,8 @@ bool isValidUsername(std::string_view username) {
     return true;
 }
 
+// Giải mã escape do terminal client tạo: backslash-n thành newline và hai
+// backslash liên tiếp thành một backslash literal.
 std::string decodeMessage(std::string_view encoded_message) {
     std::string decoded;
     decoded.reserve(encoded_message.size());
@@ -62,6 +69,7 @@ std::string decodeMessage(std::string_view encoded_message) {
     return decoded;
 }
 
+// Nối bytes mới, tách tất cả dòng hoàn chỉnh, giữ phần cuối chưa có delimiter.
 bool LineFrameDecoder::append(const char* data, std::size_t size) {
     if (size != 0) {
         pending_.append(data, size);
@@ -86,10 +94,12 @@ bool LineFrameDecoder::append(const char* data, std::size_t size) {
     return true;
 }
 
+// Kiểm tra hàng đợi frame hoàn chỉnh.
 bool LineFrameDecoder::hasFrame() const noexcept {
     return !frames_.empty();
 }
 
+// Lấy frame cũ nhất, giữ nguyên thứ tự nhận từ TCP stream.
 std::string LineFrameDecoder::takeFrame() {
     if (frames_.empty()) {
         return {};
@@ -100,6 +110,7 @@ std::string LineFrameDecoder::takeFrame() {
     return frame;
 }
 
+// Bỏ trạng thái decoder sau lỗi hoặc khi caller muốn bắt đầu stream mới.
 void LineFrameDecoder::clear() noexcept {
     pending_.clear();
     frames_.clear();

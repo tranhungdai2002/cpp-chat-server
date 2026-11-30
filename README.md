@@ -1,5 +1,8 @@
 # Multi Client Chat Server
 
+> Muốn đọc chi tiết từng thư mục, file và luồng xử lý, xem
+> [Hướng dẫn đọc source](docs/source-code-guide.md).
+
 ## Overview
 
 A professional C++ backend project focused on:
