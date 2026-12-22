@@ -41,6 +41,17 @@ void testFrameLimit() {
     const std::string too_large(protocol::kMaxFrameSize + 1, 'a');
     expect(!decoder.append(too_large.data(), too_large.size()), "oversized incomplete frame is rejected");
 }
+// kiem tra frame dung tai gioi han
+void testFrameAtLimit() {
+    protocol::LineFrameDecoder decoder;
+    const std::string payload(protocol::kMaxFrameSize, 'a');
+    const std::string input = payload + "\n";
+    const bool accepted = decoder.append(input.data(), input.size());
+    expect(accepted, "frame at maximun size is accpeted");
+    expect(decoder.hasFrame(), "frame at maximum size is complete");
+    const std::string frame = decoder.takeFrame();
+    expect(frame == payload, "frame content matches payload");
+}
 
 // Kiểm tra tên rỗng, quá dài, ký tự điều khiển và chuẩn hóa hoa/thường.
 void testUsernameValidation() {
@@ -65,6 +76,7 @@ int main() {
     testFragmentedFrame();
     testMultipleFrames();
     testFrameLimit();
+    testFrameAtLimit();
     testUsernameValidation();
     testMultilineEscaping();
     std::cout << "Protocol tests passed.\n";
