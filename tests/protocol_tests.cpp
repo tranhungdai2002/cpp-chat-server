@@ -52,7 +52,14 @@ void testFrameAtLimit() {
     const std::string frame = decoder.takeFrame();
     expect(frame == payload, "frame content matches payload");
 }
-
+// kiem tra phia con lai cua ranh gioi
+void testCompleteFrameOverLimit() {
+    protocol::LineFrameDecoder decoder;
+    const std::string payload(protocol::kMaxFrameSize + 1, 'a');
+    const std::string input = payload + "\n";
+    const bool accepted = decoder.append(input.data(), input.size());
+    expect(!accepted, "frame over maximum size is rejected");
+}
 // Kiểm tra tên rỗng, quá dài, ký tự điều khiển và chuẩn hóa hoa/thường.
 void testUsernameValidation() {
     expect(protocol::isValidUsername("Alice"), "normal username is valid");
@@ -77,6 +84,7 @@ int main() {
     testMultipleFrames();
     testFrameLimit();
     testFrameAtLimit();
+    testCompleteFrameOverLimit();
     testUsernameValidation();
     testMultilineEscaping();
     std::cout << "Protocol tests passed.\n";
